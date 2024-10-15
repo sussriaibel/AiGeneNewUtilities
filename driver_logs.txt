@@ -1,0 +1,8 @@
+C: = Remote (Network)
+F: = CD-ROM
+M: = CD-ROM
+N: = CD-ROM
+P: = CD-ROM
+R: = CD-ROM
+T: = CD-ROM
+X: = CD-ROM

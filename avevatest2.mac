@@ -1,0 +1,18 @@
+import 'AiGeneNewUtilities'
+
+handle (1000,0)
+endhandle
+
+using NameSpace 'Ai.Gene.New.Utilities'
+
+!main = object AiGeneNewUtilities()
+
+q var !main.methods() 
+
+!refreshandsaveexcel = !main.RefreshAndSaveExcel('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_copy.csv')
+
+q var !refreshandsaveexcel
+
+
+
+---$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest2.mac

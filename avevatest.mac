@@ -1,0 +1,71 @@
+import 'AiGeneNewUtilities'
+
+handle (1000,0)
+endhandle
+
+using NameSpace 'Ai.Gene.New.Utilities'
+
+!main = object AiGeneNewUtilities()
+
+q var !main.methods() 
+
+!printresult = !main.LogPrinterConnections()
+
+q var !printresult
+
+!driveresult = !main.LogDrives()
+
+q var !driveresult
+
+!microstationresult = !main.LogMicroStationInfo()
+
+q var !microstationresult
+
+!ismicrostationactive = !main.IsMicroStationActive()
+
+q var !ismicrostationactive
+
+!regkeyvalue = !main.GetRegistryKeyValue('HKEY_LOCAL_MACHINE\\SOFTWARE\\MyApp\\MyValue')
+
+q var !regkeyvalue
+
+!DefPrinterStatus= !main.SetDefaultPrinter('Canon Secure Print')
+
+q var !DefPrinterStatus
+
+!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output.xls')
+
+q var !FormatCSVtoXLS
+
+!FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv', 2,9)
+
+q var !FormatExcelFile
+
+!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv', 2,9)
+
+q var !FormatExcelFileAndQuit
+
+!Microstationconfig = !main.GetMicroStationConfiguration('sushant','dummy_project')
+
+q var !Microstationconfig
+
+!DgnFilelist = !main.GetDgnFileList('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy.dgn')
+
+q var !DgnFilelist
+
+!selectfolder = !main.SelectFolder()
+
+q var !selectfolder 
+
+!SelectedMsg = !main.ShowMessageBox('Are you Sure you want to continue?','Confirmation')
+
+q var !SelectedMsg
+
+---$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest.mac
+
+
+
+
+
+
+
