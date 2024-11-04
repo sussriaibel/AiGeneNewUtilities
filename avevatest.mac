@@ -33,15 +33,15 @@ q var !regkeyvalue
 
 q var !DefPrinterStatus
 
-!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output.xls')
+!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output.xls')
 
 q var !FormatCSVtoXLS
 
-!FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv', 2,9)
+!FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
 
 q var !FormatExcelFile
 
-!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv', 2,9)
+!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
 
 q var !FormatExcelFileAndQuit
 

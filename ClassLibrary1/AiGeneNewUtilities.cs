@@ -4,13 +4,17 @@ using System.Management;
 using System.Runtime.InteropServices;
 using Microsoft.Office.Interop.Excel;
 using Excel = Microsoft.Office.Interop.Excel;
-using System.IO;
-using System.Collections;
 using Microsoft.Win32;
 using System.IO.Compression;
 using System.Collections.Generic;
 using System.Windows.Forms;
 using System.Net.Mail;
+using System.Net;
+using System.Collections;
+using System.IO;
+using Word = Microsoft.Office.Interop.Word;
+using System.Text;
+using System.Diagnostics;
 
 namespace Ai.Gene.New.Utilities
 {
@@ -729,35 +733,6 @@ namespace Ai.Gene.New.Utilities
             }
         }
 
-        [PMLNetCallable()]
-        public Hashtable GetDgnFileList(string inputFile)
-        {
-            Hashtable dgnFiles = new Hashtable();
-            string extension = Path.GetExtension(inputFile).ToLower();
-
-            if (extension == ".dgn")
-            {
-                dgnFiles.Add(0, inputFile); // Directly add the DGN file with key 0
-            }
-            else
-            {
-                // Open the text file and read its lines
-                using (var txtFile = new StreamReader(inputFile))
-                {
-                    int count = 0; // To track the index for the Hashtable
-                    while (!txtFile.EndOfStream)
-                    {
-                        string line = txtFile.ReadLine();
-                        if (!string.IsNullOrWhiteSpace(line)) // Optional: skip empty lines
-                        {
-                            dgnFiles.Add(++count, line); // Add each line to the Hashtable
-                        }
-                    }
-                }
-            }
-
-            return dgnFiles;
-        }
 
         [PMLNetCallable()]
         public string SelectFolder()
@@ -875,25 +850,19 @@ namespace Ai.Gene.New.Utilities
         {
             try
             {
-                // Replace %?% with an empty string
+                // Replace %?% with a double quote
                 bodyStr = bodyStr.Replace("%?%", "\"");
 
-                // Split bodyStr using newline as the delimiter
-                string[] bodyLines = bodyStr.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-
                 // Rebuild the body with new lines
-                string strBody = bodyLines[0];
-                for (int i = 1; i < bodyLines.Length; i++)
-                {
-                    strBody += Environment.NewLine + bodyLines[i];
-                }
+                string strBody = bodyStr.Replace(Environment.NewLine, "\n"); // Optional formatting
 
                 // Create a new mail message
                 MailMessage MyEmail = new MailMessage
                 {
                     Subject = subjectStr,
                     From = new MailAddress(fromStr),
-                    Body = strBody
+                    Body = strBody,
+                    IsBodyHtml = false // Set to true if your body is HTML
                 };
 
                 // Add recipient(s)
@@ -905,12 +874,14 @@ namespace Ai.Gene.New.Utilities
                     MyEmail.CC.Add(ccStr);
                 }
 
-                // Set SMTP server settings
+                // Set SMTP server settings for Aibel SMTP on port 25
                 SmtpClient smtpClient = new SmtpClient("smtp.aibel.com")
                 {
-                    Port = 25, // SMTP port
+                    Port = 25, // Port 25 for SMTP
                     DeliveryMethod = SmtpDeliveryMethod.Network,
-                    UseDefaultCredentials = true // Assuming credentials are handled by the system
+                    UseDefaultCredentials = true, // Use the default network credentials
+                    Timeout = 60000, // Timeout in milliseconds (60 seconds)
+                    EnableSsl = false 
                 };
 
                 // Send the email
@@ -918,12 +889,85 @@ namespace Ai.Gene.New.Utilities
 
                 return "Email sent successfully.";
             }
+            catch (SmtpException smtpEx)
+            {
+                // Handle SMTP-specific errors
+                return $"Failed to send email. SMTP Error: {smtpEx.Message}";
+            }
             catch (Exception ex)
             {
-                // Return failure status with the error message
+                // Handle general errors
                 return $"Failed to send email. Error: {ex.Message}";
             }
         }
+
+        [PMLNetCallable()]
+        public string UpdateWordDocument(string cos, string date, string name, string strFile)
+        {
+            Word.Application wordApp = null;
+            Word.Document doc = null;
+
+            try
+            {
+                // Create Word application instance
+                wordApp = new Word.Application();
+
+                // Open the document
+                doc = wordApp.Documents.Open(strFile);
+
+                // Make Word application visible (if needed)
+                wordApp.Visible = true;
+
+                // Access the first table in the document and update cells
+                Word.Table table = doc.Tables[1]; // Table index starts at 1 in Word Interop
+
+                table.Cell(4, 1).Range.Text = cos;  // Update cell (4,1)
+                table.Cell(5, 1).Range.Text = "Date:  " + date;  // Update cell (5,1)
+                table.Cell(4, 2).Range.Text = name;  // Update cell (4,2)
+
+                // Optional: Set the Word window state (visible and normal)
+                wordApp.ActiveWindow.WindowState = Word.WdWindowState.wdWindowStateNormal;
+
+                // Save the document
+                doc.Save();
+
+                return "Document updated and saved successfully!";
+            }
+            catch (Exception ex)
+            {
+                return "Error: " + ex.Message;
+            }
+            finally
+            {
+                // Clean up
+                if (doc != null)
+                {
+                    doc.Close(false); // Close without saving changes
+                    doc = null;
+                }
+                if (wordApp != null)
+                {
+                    wordApp.Quit();
+                    wordApp = null;
+                }
+            }
+        
+        }
+
+        [PMLNetCallable()]
+        public void ConvertDgnToDwg(string processFileName)
+        {
+            Process pro = new Process();
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = @"C:\Program Files (x86)\Bentley\MicroStation\ustation.exe",
+                Arguments = "-waAiPdmsDgntoDwg " + processFileName
+            };
+            pro.StartInfo = startInfo;
+            pro.Start();
+            pro.WaitForExit();
+        }
+
 
     }
 

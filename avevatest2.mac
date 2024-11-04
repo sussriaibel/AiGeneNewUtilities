@@ -9,10 +9,18 @@ using NameSpace 'Ai.Gene.New.Utilities'
 
 q var !main.methods() 
 
-!refreshandsaveexcel = !main.RefreshAndSaveExcel('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_copy.csv')
+--!refreshandsaveexcel = !main.RefreshAndSaveExcel('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_copy.csv')
 
-q var !refreshandsaveexcel
+--q var !refreshandsaveexcel
 
 
+--!sendemail= !main.SendEmail('Test Subject: New Utilities', 'sushant.kumar.srivastava@aibel.com','sushant.kumar.srivastava@aibel.com','sushant.kumar.srivastava@aibel.com','This is the body of the email.')
+--q var !sendemail
 
----$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest2.mac
+--!worddoc = !main.UpdateWordDocument('Example','15-10-2024','John Doe','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.docx')
+
+--q var !worddoc
+
+!main.ConvertDgnToDwg('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy1.dgn C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy_dwg.dwg')
+
+--$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest2.mac
