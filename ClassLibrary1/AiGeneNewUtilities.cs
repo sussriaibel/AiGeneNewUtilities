@@ -846,62 +846,6 @@ namespace Ai.Gene.New.Utilities
         }
 
         [PMLNetCallable()]
-        public string SendEmail(string subjectStr, string fromStr, string toStr, string ccStr, string bodyStr)
-        {
-            try
-            {
-                // Replace %?% with a double quote
-                bodyStr = bodyStr.Replace("%?%", "\"");
-
-                // Rebuild the body with new lines
-                string strBody = bodyStr.Replace(Environment.NewLine, "\n"); // Optional formatting
-
-                // Create a new mail message
-                MailMessage MyEmail = new MailMessage
-                {
-                    Subject = subjectStr,
-                    From = new MailAddress(fromStr),
-                    Body = strBody,
-                    IsBodyHtml = false // Set to true if your body is HTML
-                };
-
-                // Add recipient(s)
-                MyEmail.To.Add(toStr);
-
-                // Add CC if provided
-                if (!string.IsNullOrEmpty(ccStr))
-                {
-                    MyEmail.CC.Add(ccStr);
-                }
-
-                // Set SMTP server settings for Aibel SMTP on port 25
-                SmtpClient smtpClient = new SmtpClient("smtp.aibel.com")
-                {
-                    Port = 25, // Port 25 for SMTP
-                    DeliveryMethod = SmtpDeliveryMethod.Network,
-                    UseDefaultCredentials = true, // Use the default network credentials
-                    Timeout = 60000, // Timeout in milliseconds (60 seconds)
-                    EnableSsl = false 
-                };
-
-                // Send the email
-                smtpClient.Send(MyEmail);
-
-                return "Email sent successfully.";
-            }
-            catch (SmtpException smtpEx)
-            {
-                // Handle SMTP-specific errors
-                return $"Failed to send email. SMTP Error: {smtpEx.Message}";
-            }
-            catch (Exception ex)
-            {
-                // Handle general errors
-                return $"Failed to send email. Error: {ex.Message}";
-            }
-        }
-
-        [PMLNetCallable()]
         public string UpdateWordDocument(string cos, string date, string name, string strFile)
         {
             Word.Application wordApp = null;
