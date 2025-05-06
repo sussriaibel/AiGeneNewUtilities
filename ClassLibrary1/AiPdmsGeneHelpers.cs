@@ -682,7 +682,6 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-
         private void ReleaseComObject(object obj)
         {
             if (obj != null && Marshal.IsComObject(obj))
