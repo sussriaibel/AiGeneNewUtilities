@@ -11,6 +11,7 @@ using System.Collections;
 using System.IO;
 using Word = Microsoft.Office.Interop.Word;
 using System.Diagnostics;
+using System.Threading;
 
 namespace Ai.Pdms.Gene.Helpers
 {
@@ -371,6 +372,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+        [DllImport("user32.dll")]
+        static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
+
         [PMLNetCallable()]
         public string FormatCsvToXls(string csvFilePath, string xlsFilePath)
         {
@@ -384,6 +388,9 @@ namespace Ai.Pdms.Gene.Helpers
             Worksheet csvSheet = null;
             Workbook xlsWorkbook = null;
             Worksheet xlsSheet = null;
+            Range xlsUsedRange = null;
+            Range csvUsedRange = null;
+            Range startCell = null;
 
             try
             {
@@ -393,80 +400,103 @@ namespace Ai.Pdms.Gene.Helpers
                     DisplayAlerts = true
                 };
 
-                // Step 1: Open CSV file (this will stay open)
+                // Get Excel process ID
+                int hwnd = excelApp.Hwnd;
+                GetWindowThreadProcessId((IntPtr)hwnd, out int excelPid);
+                Process excelProc = Process.GetProcessById(excelPid);
+
+                // Step 1: Open CSV file
                 excelApp.Workbooks.OpenText(
                     Filename: csvFilePath,
                     DataType: XlTextParsingType.xlDelimited,
                     Comma: true
                 );
+
                 csvWorkbook = excelApp.Workbooks[1];
                 csvSheet = (Worksheet)csvWorkbook.Sheets[1];
-                Range csvUsedRange = csvSheet.UsedRange;
+                csvUsedRange = csvSheet.UsedRange;
 
-                // Step 2: Create a new workbook for saving as .xls
+                // Step 2: Create a new workbook
                 xlsWorkbook = excelApp.Workbooks.Add();
                 xlsSheet = (Worksheet)xlsWorkbook.Sheets[1];
 
-                // Step 3: Copy content from CSV to new workbook
+                // Step 3: Copy CSV to XLS
                 csvUsedRange.Copy();
-                xlsSheet.Paste(xlsSheet.Cells[1, 1]);
+                startCell = xlsSheet.Cells[1, 1];
+                xlsSheet.Paste(startCell);
 
-                // Step 4: Apply formatting on XLS copy
-                Range xlsUsedRange = xlsSheet.UsedRange;
+                // Step 4: Format
+                xlsUsedRange = xlsSheet.UsedRange;
                 xlsUsedRange.AutoFormat(XlRangeAutoFormat.xlRangeAutoFormatClassic1);
                 xlsUsedRange.AutoFilter(1);
                 xlsUsedRange.Columns.AutoFit();
-                xlsSheet.Cells[1, 1].Select();
+                startCell.Select();
 
                 // Freeze Panes
                 xlsSheet.Activate();
                 excelApp.ActiveWindow.SplitRow = 1;
                 excelApp.ActiveWindow.FreezePanes = true;
 
-                // Step 5: Save as XLS
+                // Step 5: Save
                 xlsWorkbook.SaveAs(xlsFilePath, XlFileFormat.xlWorkbookNormal);
 
-                return "Success: File saved as XLS. CSV remains open.";
+                // Optional: Clean up and force close Excel
+                csvWorkbook.Close(false);
+                xlsWorkbook.Close(true);
+                excelApp.Quit();
+
+                Marshal.ReleaseComObject(startCell);
+                Marshal.ReleaseComObject(xlsUsedRange);
+                Marshal.ReleaseComObject(csvUsedRange);
+                Marshal.ReleaseComObject(xlsSheet);
+                Marshal.ReleaseComObject(csvSheet);
+                Marshal.ReleaseComObject(xlsWorkbook);
+                Marshal.ReleaseComObject(csvWorkbook);
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                // Kill the Excel process directly
+                if (!excelProc.HasExited)
+                    excelProc.Kill();
+
+                return "Success: File saved as XLS and Excel process closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
             }
-            finally
-            {
-                // Clean up only xlsWorkbook objects to keep CSV workbook open
-                if (xlsSheet != null) Marshal.ReleaseComObject(xlsSheet);
-                if (xlsWorkbook != null) Marshal.ReleaseComObject(xlsWorkbook);
-                if (csvSheet != null) Marshal.ReleaseComObject(csvSheet);
-                // Do NOT release or close csvWorkbook or excelApp!
-
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
         }
-
 
         [PMLNetCallable()]
         public string FormatExcelFile(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
-
-            bool shouldQuit = false;
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
             {
                 return "Error: Excel file not found.";
             }
 
             Excel.Application excelApp = null;
-            Workbook workbook = null;
+            Excel.Workbook workbook = null;
+            Excel.Worksheet worksheet = null;
+            Excel.Range usedRange = null;
 
             try
             {
-                excelApp = new Excel.Application();
-                excelApp.Visible = false;
-                excelApp.DisplayAlerts = false;
+                excelApp = new Excel.Application
+                {
+                    Visible = true,
+                    DisplayAlerts = true
+                };
+
+                // Capture Excel process ID
+                int excelProcessId = 0;
+                GetWindowThreadProcessId((IntPtr)excelApp.Hwnd, out excelProcessId);
+
                 workbook = excelApp.Workbooks.Open(filePath);
-                Worksheet worksheet = (Worksheet)workbook.Sheets[1];
-                Range usedRange = worksheet.UsedRange;
+                worksheet = (Excel.Worksheet)workbook.Sheets[1];
+                usedRange = worksheet.UsedRange;
 
                 int lastRow = usedRange.Rows.Count;
                 int lastColumn = usedRange.Columns.Count;
@@ -474,28 +504,31 @@ namespace Ai.Pdms.Gene.Helpers
                 // Format header part
                 if (firstColumnHeaderRow > 1)
                 {
-                    Range headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
+                    Excel.Range headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
                     headerRange.Interior.ColorIndex = 0;
-                    headerRange.Borders.LineStyle = XlLineStyle.xlLineStyleNone;
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
+                    headerRange.Borders.LineStyle = Excel.XlLineStyle.xlLineStyleNone;
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                    Marshal.ReleaseComObject(headerRange);
                 }
 
                 // Format column headers
-                Range columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].LineStyle = XlLineStyle.xlContinuous;
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].Weight = XlBorderWeight.xlMedium;
+                Excel.Range columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].LineStyle = Excel.XlLineStyle.xlContinuous;
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].Weight = Excel.XlBorderWeight.xlMedium;
+                Marshal.ReleaseComObject(columnHeaderRange);
 
                 // Freeze panes
-                Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
+                Excel.Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
                 freezeRange.Select();
                 excelApp.ActiveWindow.FreezePanes = true;
+                Marshal.ReleaseComObject(freezeRange);
 
                 // AutoFit columns
                 usedRange.Columns.AutoFit();
@@ -509,31 +542,35 @@ namespace Ai.Pdms.Gene.Helpers
                 // Save workbook
                 workbook.Save();
 
-                return "Success: Excel file formatted and saved successfully.";
+                // Clean up
+                workbook.Close(false);
+                Marshal.ReleaseComObject(workbook);
+                Marshal.ReleaseComObject(usedRange);
+                Marshal.ReleaseComObject(worksheet);
+                excelApp.Quit();
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                try
+                {
+                    Process excelProc = Process.GetProcessById(excelProcessId);
+                    if (!excelProc.HasExited)
+                    {
+                        excelProc.Kill();
+                    }
+                }
+                catch
+                {
+                    // Ignore if process already exited
+                }
+
+                return "Success: Excel file formatted, saved, and Excel process closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
-            }
-            finally
-            {
-                // Close workbook but do NOT quit Excel
-                if (workbook != null)
-                {
-                    workbook.Close(false);
-                    workbook = null;
-                }
-
-                // Excel stays open for further manual work or inspection
-                if (excelApp != null && shouldQuit)
-                {
-                    excelApp.Quit();
-                    System.Runtime.InteropServices.Marshal.ReleaseComObject(excelApp);
-                    excelApp = null;
-                }
-
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
             }
         }
 
@@ -552,22 +589,26 @@ namespace Ai.Pdms.Gene.Helpers
             }
 
             Excel.Application excelApp = null;
-            Workbook workbook = null;
-            Worksheet worksheet = null;
-            Range usedRange = null;
-            Range headerRange = null;
-            Range columnHeaderRange = null;
+            Excel.Workbook workbook = null;
+            Excel.Worksheet worksheet = null;
+            Excel.Range usedRange = null;
+            Excel.Range headerRange = null;
+            Excel.Range columnHeaderRange = null;
 
             try
             {
                 excelApp = new Excel.Application
                 {
-                    Visible = true,         // <-- Keep Excel open and visible
+                    Visible = false,
                     DisplayAlerts = false
                 };
 
+                // Capture Excel process ID
+                int excelProcessId = 0;
+                GetWindowThreadProcessId((IntPtr)excelApp.Hwnd, out excelProcessId);
+
                 workbook = excelApp.Workbooks.Open(filePath);
-                worksheet = (Worksheet)workbook.Sheets[1];
+                worksheet = (Excel.Worksheet)workbook.Sheets[1];
                 usedRange = worksheet.UsedRange;
 
                 int lastRow = usedRange.Rows.Count;
@@ -578,21 +619,23 @@ namespace Ai.Pdms.Gene.Helpers
                 {
                     headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
                     headerRange.Interior.ColorIndex = 0;
-                    headerRange.Borders.LineStyle = XlLineStyle.xlLineStyleNone;
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
+                    headerRange.Borders.LineStyle = Excel.XlLineStyle.xlLineStyleNone;
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                    Marshal.ReleaseComObject(headerRange);
                 }
 
                 // Format column headers
                 columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].LineStyle = XlLineStyle.xlContinuous;
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].Weight = XlBorderWeight.xlMedium;
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].LineStyle = Excel.XlLineStyle.xlContinuous;
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].Weight = Excel.XlBorderWeight.xlMedium;
+                Marshal.ReleaseComObject(columnHeaderRange);
 
                 // Freeze panes
                 worksheet.Application.ActiveWindow.SplitRow = (int)lastColumnHeaderRow;
@@ -604,27 +647,41 @@ namespace Ai.Pdms.Gene.Helpers
                 // Set print area
                 worksheet.PageSetup.PrintArea = usedRange.Address;
 
-                // Save changes (but don't close)
+                // Save changes
                 workbook.Save();
 
-                return "Success: Excel file formatted and left open for the user.";
+                // Clean up
+                workbook.Close(false);
+                Marshal.ReleaseComObject(workbook);
+                Marshal.ReleaseComObject(usedRange);
+                Marshal.ReleaseComObject(worksheet);
+                excelApp.Quit();
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                try
+                {
+                    Process excelProc = Process.GetProcessById(excelProcessId);
+                    if (!excelProc.HasExited)
+                    {
+                        excelProc.Kill();
+                    }
+                }
+                catch
+                {
+                    // Ignore if process already exited
+                }
+
+                return "Success: Excel file formatted, saved, and closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
             }
-            finally
-            {
-                // Clean up only intermediate objects — keep Excel and workbook alive
-                ReleaseComObject(columnHeaderRange);
-                ReleaseComObject(headerRange);
-                ReleaseComObject(usedRange);
-                ReleaseComObject(worksheet);
-
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
         }
+
 
         private void ReleaseComObject(object obj)
         {
