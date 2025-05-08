@@ -397,7 +397,7 @@ namespace Ai.Pdms.Gene.Helpers
                 excelApp = new Excel.Application
                 {
                     Visible = true,
-                    DisplayAlerts = true
+                    DisplayAlerts = false
                 };
 
                 // Get Excel process ID
@@ -487,7 +487,7 @@ namespace Ai.Pdms.Gene.Helpers
                 excelApp = new Excel.Application
                 {
                     Visible = true,
-                    DisplayAlerts = true
+                    DisplayAlerts = false
                 };
 
                 // Capture Excel process ID
@@ -1132,7 +1132,6 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
 
         }
-
 
     }
 
