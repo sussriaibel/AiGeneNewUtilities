@@ -1,26 +1,73 @@
-import 'AiGeneNewUtilities'
+import 'AiPdmsGeneHelpers'
 
 handle (1000,0)
 endhandle
 
-using NameSpace 'Ai.Gene.New.Utilities'
+using NameSpace 'Ai.Pdms.Gene.Helpers'
 
-!main = object AiGeneNewUtilities()
+!main = object AiPdmsGeneHelpers()
 
 q var !main.methods() 
 
---!refreshandsaveexcel = !main.RefreshAndSaveExcel('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_copy.csv')
+!ismicrostationactive = !main.IsMicroStationActive()
 
---q var !refreshandsaveexcel
+q var !ismicrostationactive
+
+!printresult = !main.LogPrinterConnections()
+
+q var !printresult
+
+!Getdefaultprinter =!main.GetDefaultPrinter()
+
+q var !Getdefaultprinter
+
+!driveresult = !main.LogDrives()
+
+q var !driveresult
+
+!DefPrinterStatus= !main.SetDefaultPrinter('Canon Secure Print')
+
+q var !DefPrinterStatus
+
+!microstationresult = !main.LogMicroStationInfo()
+
+q var !microstationresult
+
+!ismicrostationactive = !main.IsMicroStationActive()
+
+q var !ismicrostationactive
+
+!regkeyvalue = !main.GetRegistryKeyValue('HKEY_LOCAL_MACHINE\\SOFTWARE\\MyApp\\MyValue')
+
+q var !regkeyvalue
+
+!createziparchive = !main.CreateZipArchive('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\output.zip;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\Temp;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\TextAtts.csv')
+q var !createziparchive
 
 
---!sendemail= !main.SendEmail('Test Subject: New Utilities', 'sushant.kumar.srivastava@aibel.com','sushant.kumar.srivastava@aibel.com','sushant.kumar.srivastava@aibel.com','This is the body of the email.')
---q var !sendemail
 
---!worddoc = !main.UpdateWordDocument('Example','15-10-2024','John Doe','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.docx')
+!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output.xls')
 
---q var !worddoc
+q var !FormatCSVtoXLS
+
+!FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
+
+q var !FormatExcelFile
+
+!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
+
+q var !FormatExcelFileAndQuit
+
+!Microstationconfig = !main.GetMicroStationConfiguration('sushant','dummy_project')
+
+q var !Microstationconfig
+
+!selectfolder = !main.SelectFolder()
+
+q var !selectfolder 
 
 !main.ConvertDgnToDwg('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy1.dgn C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy_dwg.dwg')
+
+
 
 --$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest2.mac

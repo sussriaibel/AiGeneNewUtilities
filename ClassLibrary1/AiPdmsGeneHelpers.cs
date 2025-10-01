@@ -6,34 +6,32 @@ using Microsoft.Office.Interop.Excel;
 using Excel = Microsoft.Office.Interop.Excel;
 using Microsoft.Win32;
 using System.IO.Compression;
-using System.Collections.Generic;
 using System.Windows.Forms;
-using System.Net.Mail;
-using System.Net;
 using System.Collections;
 using System.IO;
 using Word = Microsoft.Office.Interop.Word;
-using System.Text;
 using System.Diagnostics;
+using System.Threading;
+using System.Linq;
 
-namespace Ai.Gene.New.Utilities
+namespace Ai.Pdms.Gene.Helpers
 {
     [PMLNetCallable()]
-    public class AiGeneNewUtilities
+    public class AiPdmsGeneHelpers
     {
 
         [PMLNetCallable()]
-        public AiGeneNewUtilities()
+        public AiPdmsGeneHelpers()
         {
 
         }
 
         [PMLNetCallable()]
-        public void Assign(AiGeneNewUtilities that)
+        public void Assign(AiPdmsGeneHelpers that)
         {
 
         }
-        
+
         [PMLNetCallable()]
         public Hashtable LogPrinterConnections()
         {
@@ -95,18 +93,21 @@ namespace Ai.Gene.New.Utilities
                             driveTypeString += "Unknown";
                             break;
                         case 1:
-                            driveTypeString += "Removable";
+                            driveTypeString += "No Root Directory";
                             break;
                         case 2:
-                            driveTypeString += "Fixed";
+                            driveTypeString += "Removable";
                             break;
                         case 3:
-                            driveTypeString += "Remote (Network)";
+                            driveTypeString += "Fixed";
                             break;
                         case 4:
-                            driveTypeString += "CD-ROM";
+                            driveTypeString += "Remote (Network)";
                             break;
                         case 5:
+                            driveTypeString += "CD-ROM";
+                            break;
+                        case 6:
                             driveTypeString += "RAM Disk";
                             break;
                         default:
@@ -132,7 +133,6 @@ namespace Ai.Gene.New.Utilities
                 return errorTable;
             }
         }
-
 
         [PMLNetCallable()]
         public Hashtable LogMicroStationInfo()
@@ -206,29 +206,32 @@ namespace Ai.Gene.New.Utilities
         {
             try
             {
-                // Try to get the running instance of MicroStation using the ApplicationObjectConnector
-                Type microstationType = Type.GetTypeFromProgID("MicroStationDGN.ApplicationObjectConnector");
+                // 1) Process check: MicroStation CONNECT uses "ustation"
+                var procs = Process.GetProcessesByName("ustation");
+                if (procs.Length == 0) return false;
 
-                if (microstationType == null)
+                // Require a visible UI (filters out background/thumbnail sessions)
+                if (!procs.Any(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero))
+                    return false;
+
+                // 2) ROT check + ping
+                object obj = Marshal.GetActiveObject("MicroStationDGN.Application");
+                if (obj == null) return false;
+
+                dynamic app = obj;
+                try
                 {
-                    // MicroStation is not installed
+                    // Touch a cheap property; throws if the COM server is a zombie
+                    bool _ = app.Visible;
+                    return true;
+                }
+                catch
+                {
                     return false;
                 }
-
-                // Try to connect to an active instance of MicroStation
-                dynamic microstationInstance = Activator.CreateInstance(microstationType);
-
-                // If no exception occurs, MicroStation is running
-                return true;
             }
-            catch (COMException)
+            catch
             {
-                // If an exception occurs, MicroStation is not running
-                return false;
-            }
-            catch (Exception)
-            {
-                // In case of any other exceptions, return false
                 return false;
             }
         }
@@ -298,7 +301,6 @@ namespace Ai.Gene.New.Utilities
         [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern bool SetDefaultPrinterW(string printerName);
 
-
         [PMLNetCallable()]
         // Function to set the default printer
         public string SetDefaultPrinter(string printerName)
@@ -353,101 +355,161 @@ namespace Ai.Gene.New.Utilities
             return "Unknown Error";
         }
 
+        [PMLNetCallable()]
+        // Function to get and print the default printer
+        public string GetDefaultPrinter()
+        {
+            try
+            {
+                // Use ManagementObjectSearcher to get the list of printers
+                ManagementObjectSearcher searcher = new ManagementObjectSearcher("SELECT * FROM Win32_Printer");
 
+                // Iterate through the list of printers to find the default one
+                foreach (ManagementObject printer in searcher.Get())
+                {
+                    // Check if the printer is the default one
+                    if (printer["Default"] != null && (bool)printer["Default"])
+                    {
+                        string defaultPrinterName = printer["Name"].ToString();
+                        return $"Default Printer: {defaultPrinterName}";
+                    }
+                }
+
+                // If no default printer is found
+                return "Error: No default printer set.";
+            }
+            catch (Exception ex)
+            {
+                // Handle any exceptions
+                return $"Error: {ex.Message}";
+            }
+        }
+
+        [DllImport("user32.dll")]
+        static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
 
         [PMLNetCallable()]
         public string FormatCsvToXls(string csvFilePath, string xlsFilePath)
         {
-            // Check if files exist
             if (string.IsNullOrEmpty(csvFilePath) || !File.Exists(csvFilePath))
             {
                 return "Error: CSV file not found.";
             }
 
-            Excel.Application excelApp = new Excel.Application();
-            Workbook workbook = null;
+            Excel.Application excelApp = null;
+            Workbook csvWorkbook = null;
+            Worksheet csvSheet = null;
+            Workbook xlsWorkbook = null;
+            Worksheet xlsSheet = null;
+            Range xlsUsedRange = null;
+            Range csvUsedRange = null;
+            Range startCell = null;
 
             try
             {
-                // Set Excel invisible
-                excelApp.Visible = false;
-                excelApp.DisplayAlerts = false;
+                excelApp = new Excel.Application
+                {
+                    Visible = true,
+                    DisplayAlerts = false
+                };
 
-                // Open the CSV file
+                // Get Excel process ID
+                int hwnd = excelApp.Hwnd;
+                GetWindowThreadProcessId((IntPtr)hwnd, out int excelPid);
+                Process excelProc = Process.GetProcessById(excelPid);
+
+                // Step 1: Open CSV file
                 excelApp.Workbooks.OpenText(
                     Filename: csvFilePath,
                     DataType: XlTextParsingType.xlDelimited,
                     Comma: true
                 );
 
-                // Get the opened workbook (the first workbook is the one we just opened)
-                workbook = excelApp.Workbooks[1];  // Access the first workbook
+                csvWorkbook = excelApp.Workbooks[1];
+                csvSheet = (Worksheet)csvWorkbook.Sheets[1];
+                csvUsedRange = csvSheet.UsedRange;
 
-                // Get the first worksheet
-                Worksheet worksheet = workbook.Sheets[1];
-                Range usedRange = worksheet.UsedRange;
+                // Step 2: Create a new workbook
+                xlsWorkbook = excelApp.Workbooks.Add();
+                xlsSheet = (Worksheet)xlsWorkbook.Sheets[1];
 
-                // Text to Columns based on delimiters
-                usedRange.TextToColumns(
-                    Destination: usedRange,
-                    DataType: XlTextParsingType.xlDelimited,
-                    Comma: true
-                );
+                // Step 3: Copy CSV to XLS
+                csvUsedRange.Copy();
+                startCell = xlsSheet.Cells[1, 1];
+                xlsSheet.Paste(startCell);
 
-                // Auto format, auto fit columns, and freeze panes
-                usedRange.AutoFormat(XlRangeAutoFormat.xlRangeAutoFormatClassic1);
-                usedRange.AutoFilter(1);
-                usedRange.Columns.AutoFit();
-                worksheet.Cells[1, 1].Select();
+                // Step 4: Format
+                xlsUsedRange = xlsSheet.UsedRange;
+                xlsUsedRange.AutoFormat(XlRangeAutoFormat.xlRangeAutoFormatClassic1);
+                xlsUsedRange.AutoFilter(1);
+                xlsUsedRange.Columns.AutoFit();
+                startCell.Select();
 
-                // Freeze Panes using ActiveWindow
-                worksheet.Activate();
-                excelApp.ActiveWindow.SplitRow = 1; // Define the row to freeze
-                excelApp.ActiveWindow.FreezePanes = true; // Enable Freeze Panes
+                // Freeze Panes
+                xlsSheet.Activate();
+                excelApp.ActiveWindow.SplitRow = 1;
+                excelApp.ActiveWindow.FreezePanes = true;
 
-                // Save as XLS
-                workbook.SaveAs(xlsFilePath, XlFileFormat.xlWorkbookNormal);
+                // Step 5: Save
+                xlsWorkbook.SaveAs(xlsFilePath, XlFileFormat.xlWorkbookNormal);
 
-                return "Success: File saved as XLS.";
+                // Optional: Clean up and force close Excel
+                csvWorkbook.Close(false);
+                xlsWorkbook.Close(true);
+                excelApp.Quit();
+
+                Marshal.ReleaseComObject(startCell);
+                Marshal.ReleaseComObject(xlsUsedRange);
+                Marshal.ReleaseComObject(csvUsedRange);
+                Marshal.ReleaseComObject(xlsSheet);
+                Marshal.ReleaseComObject(csvSheet);
+                Marshal.ReleaseComObject(xlsWorkbook);
+                Marshal.ReleaseComObject(csvWorkbook);
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                // Kill the Excel process directly
+                if (!excelProc.HasExited)
+                    excelProc.Kill();
+
+                return "Success: File saved as XLS and Excel process closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
-            }
-            finally
-            {
-                // Clean up
-                if (workbook != null)
-                {
-                    workbook.Close(false);
-                    Marshal.ReleaseComObject(workbook);
-                }
-                excelApp.Quit();
-                Marshal.ReleaseComObject(excelApp);
             }
         }
 
         [PMLNetCallable()]
         public string FormatExcelFile(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
-
-            bool shouldQuit = false;
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
             {
                 return "Error: Excel file not found.";
             }
 
             Excel.Application excelApp = null;
-            Workbook workbook = null;
+            Excel.Workbook workbook = null;
+            Excel.Worksheet worksheet = null;
+            Excel.Range usedRange = null;
 
             try
             {
-                excelApp = new Excel.Application();
-                excelApp.Visible = false;
-                excelApp.DisplayAlerts = false;
+                excelApp = new Excel.Application
+                {
+                    Visible = true,
+                    DisplayAlerts = false
+                };
+
+                // Capture Excel process ID
+                int excelProcessId = 0;
+                GetWindowThreadProcessId((IntPtr)excelApp.Hwnd, out excelProcessId);
+
                 workbook = excelApp.Workbooks.Open(filePath);
-                Worksheet worksheet = (Worksheet)workbook.Sheets[1];
-                Range usedRange = worksheet.UsedRange;
+                worksheet = (Excel.Worksheet)workbook.Sheets[1];
+                usedRange = worksheet.UsedRange;
 
                 int lastRow = usedRange.Rows.Count;
                 int lastColumn = usedRange.Columns.Count;
@@ -455,28 +517,31 @@ namespace Ai.Gene.New.Utilities
                 // Format header part
                 if (firstColumnHeaderRow > 1)
                 {
-                    Range headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
+                    Excel.Range headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
                     headerRange.Interior.ColorIndex = 0;
-                    headerRange.Borders.LineStyle = XlLineStyle.xlLineStyleNone;
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
+                    headerRange.Borders.LineStyle = Excel.XlLineStyle.xlLineStyleNone;
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                    Marshal.ReleaseComObject(headerRange);
                 }
 
                 // Format column headers
-                Range columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].LineStyle = XlLineStyle.xlContinuous;
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].Weight = XlBorderWeight.xlMedium;
+                Excel.Range columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].LineStyle = Excel.XlLineStyle.xlContinuous;
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].Weight = Excel.XlBorderWeight.xlMedium;
+                Marshal.ReleaseComObject(columnHeaderRange);
 
                 // Freeze panes
-                Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
+                Excel.Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
                 freezeRange.Select();
                 excelApp.ActiveWindow.FreezePanes = true;
+                Marshal.ReleaseComObject(freezeRange);
 
                 // AutoFit columns
                 usedRange.Columns.AutoFit();
@@ -490,31 +555,43 @@ namespace Ai.Gene.New.Utilities
                 // Save workbook
                 workbook.Save();
 
-                return "Success: Excel file formatted and saved successfully.";
+                // Clean up
+                workbook.Close(false);
+                Marshal.ReleaseComObject(workbook);
+                Marshal.ReleaseComObject(usedRange);
+                Marshal.ReleaseComObject(worksheet);
+                excelApp.Quit();
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                try
+                {
+                    Process excelProc = Process.GetProcessById(excelProcessId);
+                    if (!excelProc.HasExited)
+                    {
+                        excelProc.Kill();
+                    }
+                }
+                catch
+                {
+                    // Ignore if process already exited
+                }
+
+                // Reopen the file in a new Excel instance
+                Excel.Application reopenApp = new Excel.Application
+                {
+                    Visible = true,
+                    DisplayAlerts = true
+                };
+                reopenApp.Workbooks.Open(filePath);
+
+                return "Success: Excel file formatted, saved, and Excel process closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
-            }
-            finally
-            {
-                // Close workbook but do NOT quit Excel
-                if (workbook != null)
-                {
-                    workbook.Close(false);
-                    workbook = null;
-                }
-
-                // Excel stays open for further manual work or inspection
-                if (excelApp != null && shouldQuit)
-                {
-                    excelApp.Quit();
-                    System.Runtime.InteropServices.Marshal.ReleaseComObject(excelApp);
-                    excelApp = null;
-                }
-
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
             }
         }
 
@@ -527,24 +604,33 @@ namespace Ai.Gene.New.Utilities
         [PMLNetCallable()]
         public string FormatExcelFileAndQuit(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
-            bool shouldQuit = true;
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
             {
                 return "Error: Excel file not found.";
             }
 
-
             Excel.Application excelApp = null;
-            Workbook workbook = null;
+            Excel.Workbook workbook = null;
+            Excel.Worksheet worksheet = null;
+            Excel.Range usedRange = null;
+            Excel.Range headerRange = null;
+            Excel.Range columnHeaderRange = null;
 
             try
             {
-                excelApp = new Excel.Application();
-                excelApp.Visible = false;
-                excelApp.DisplayAlerts = false;
+                excelApp = new Excel.Application
+                {
+                    Visible = false,
+                    DisplayAlerts = false
+                };
+
+                // Capture Excel process ID
+                int excelProcessId = 0;
+                GetWindowThreadProcessId((IntPtr)excelApp.Hwnd, out excelProcessId);
+
                 workbook = excelApp.Workbooks.Open(filePath);
-                Worksheet worksheet = (Worksheet)workbook.Sheets[1];
-                Range usedRange = worksheet.UsedRange;
+                worksheet = (Excel.Worksheet)workbook.Sheets[1];
+                usedRange = worksheet.UsedRange;
 
                 int lastRow = usedRange.Rows.Count;
                 int lastColumn = usedRange.Columns.Count;
@@ -552,28 +638,29 @@ namespace Ai.Gene.New.Utilities
                 // Format header part
                 if (firstColumnHeaderRow > 1)
                 {
-                    Range headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
+                    headerRange = worksheet.Range[worksheet.Cells[1, 1], worksheet.Cells[firstColumnHeaderRow - 1, lastColumn]];
                     headerRange.Interior.ColorIndex = 0;
-                    headerRange.Borders.LineStyle = XlLineStyle.xlLineStyleNone;
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                    ApplyBorder(headerRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
+                    headerRange.Borders.LineStyle = Excel.XlLineStyle.xlLineStyleNone;
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                    ApplyBorder(headerRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                    Marshal.ReleaseComObject(headerRange);
                 }
 
                 // Format column headers
-                Range columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeTop, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeBottom, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeLeft, XlBorderWeight.xlMedium);
-                ApplyBorder(columnHeaderRange, XlBordersIndex.xlEdgeRight, XlBorderWeight.xlMedium);
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].LineStyle = XlLineStyle.xlContinuous;
-                columnHeaderRange.Borders[XlBordersIndex.xlInsideVertical].Weight = XlBorderWeight.xlMedium;
+                columnHeaderRange = worksheet.Range[worksheet.Cells[firstColumnHeaderRow, 1], worksheet.Cells[lastColumnHeaderRow, lastColumn]];
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeTop, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeBottom, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeLeft, Excel.XlBorderWeight.xlMedium);
+                ApplyBorder(columnHeaderRange, Excel.XlBordersIndex.xlEdgeRight, Excel.XlBorderWeight.xlMedium);
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].LineStyle = Excel.XlLineStyle.xlContinuous;
+                columnHeaderRange.Borders[Excel.XlBordersIndex.xlInsideVertical].Weight = Excel.XlBorderWeight.xlMedium;
+                Marshal.ReleaseComObject(columnHeaderRange);
 
                 // Freeze panes
-                Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
-                freezeRange.Select();
-                excelApp.ActiveWindow.FreezePanes = true;
+                worksheet.Application.ActiveWindow.SplitRow = (int)lastColumnHeaderRow;
+                worksheet.Application.ActiveWindow.FreezePanes = true;
 
                 // AutoFit columns
                 usedRange.Columns.AutoFit();
@@ -581,38 +668,48 @@ namespace Ai.Gene.New.Utilities
                 // Set print area
                 worksheet.PageSetup.PrintArea = usedRange.Address;
 
-                // Select cell A1
-                worksheet.Cells[1, 1].Select();
-
-                // Save workbook
+                // Save changes
                 workbook.Save();
 
-                return "Success: Excel file formatted and saved successfully , Excel App is Quiting now";
+                // Clean up
+                workbook.Close(false);
+                Marshal.ReleaseComObject(workbook);
+                Marshal.ReleaseComObject(usedRange);
+                Marshal.ReleaseComObject(worksheet);
+                excelApp.Quit();
+                Marshal.ReleaseComObject(excelApp);
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+
+                try
+                {
+                    Process excelProc = Process.GetProcessById(excelProcessId);
+                    if (!excelProc.HasExited)
+                    {
+                        excelProc.Kill();
+                    }
+                }
+                catch
+                {
+                    // Ignore if process already exited
+                }
+
+                return "Success: Excel file formatted, saved, and closed.";
             }
             catch (Exception ex)
             {
                 return $"Error: {ex.Message}";
             }
-            finally
+        }
+
+        private void ReleaseComObject(object obj)
+        {
+            if (obj != null && Marshal.IsComObject(obj))
             {
-                // Close workbook but do NOT quit Excel
-                if (workbook != null)
-                {
-                    workbook.Close(false);
-                    workbook = null;
-                }
-
-                // Excel stays open for further manual work or inspection
-                if (excelApp != null && shouldQuit)
-                {
-                    excelApp.Quit();
-                    System.Runtime.InteropServices.Marshal.ReleaseComObject(excelApp);
-                    excelApp = null;
-                }
-
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
+                Marshal.ReleaseComObject(obj);
             }
+
         }
 
         [PMLNetCallable()]
@@ -672,17 +769,24 @@ namespace Ai.Gene.New.Utilities
             // Return the populated hashtable with configuration values
             return configTable;
         }
-
-        //this is not possible as c# with PML does not take the string as argumenterene
+        
         [PMLNetCallable()]
-        public string CreateZipArchive(string[] args)
+        public string CreateZipArchive(string args)
         {
-            if (args.Length < 2)
+            if (string.IsNullOrEmpty(args))
             {
-                return "Error: Usage - target.zip sourceFile1 sourceDir1 ... sourceFileN sourceDirN";
+                return "Error: Usage - target.zip sourceFile1;sourceDir1;...;sourceFileN;sourceDirN";
             }
 
-            string zipFilePath = args[0];
+            // Split the args string into individual paths based on the semicolon separator
+            string[] paths = args.Split(';');
+
+            if (paths.Length < 2)
+            {
+                return "Error: Usage - target.zip sourceFile1;sourceDir1;...;sourceFileN;sourceDirN";
+            }
+
+            string zipFilePath = paths[0];
 
             try
             {
@@ -691,10 +795,10 @@ namespace Ai.Gene.New.Utilities
                 {
                     using (ZipArchive archive = new ZipArchive(zipToOpen, ZipArchiveMode.Create))
                     {
-                        // Loop through the remaining arguments and add them to the zip file
-                        for (int i = 1; i < args.Length; i++)
+                        // Loop through the remaining paths and add them to the zip file
+                        for (int i = 1; i < paths.Length; i++)
                         {
-                            string sourcePath = args[i];
+                            string sourcePath = paths[i];
 
                             if (File.Exists(sourcePath))
                             {
@@ -733,7 +837,6 @@ namespace Ai.Gene.New.Utilities
             }
         }
 
-
         [PMLNetCallable()]
         public string SelectFolder()
         {
@@ -754,50 +857,10 @@ namespace Ai.Gene.New.Utilities
         }
 
         [PMLNetCallable()]
-        // only Ok , cancel
-        // Function to display the message box and return the result as a double
-        public double ShowMessageBox(string message, string title = "Message")
-        {
-            MessageBoxButtons buttons = MessageBoxButtons.OKCancel;
-            MessageBoxIcon icon = MessageBoxIcon.Question;
-            // Display the message box
-            DialogResult result = MessageBox.Show(message, title, buttons, icon);
-
-            // Convert DialogResult to double
-            double returnValue = 0;
-            switch (result)
-            {
-                case DialogResult.OK:
-                    returnValue = 1;
-                    break;
-                case DialogResult.Cancel:
-                    returnValue = 2;
-                    break;
-                case DialogResult.Abort:
-                    returnValue = 3;
-                    break;
-                case DialogResult.Retry:
-                    returnValue = 4;
-                    break;
-                case DialogResult.Ignore:
-                    returnValue = 5;
-                    break;
-                case DialogResult.Yes:
-                    returnValue = 6;
-                    break;
-                case DialogResult.No:
-                    returnValue = 7;
-                    break;
-            }
-
-            return returnValue;
-        }
-
-        [PMLNetCallable()]
-        public string RefreshAndSaveExcel(string strFile, string strDest)
+        public string GadgetReport(string strFile, string strDest)
         {
             Excel.Application objExcel = null;
-            Excel.Workbook objWorkbook = null;
+            Workbook objWorkbook = null;
             try
             {
                 // Create Excel application instance
@@ -846,7 +909,7 @@ namespace Ai.Gene.New.Utilities
         }
 
         [PMLNetCallable()]
-        public string UpdateWordDocument(string cos, string date, string name, string strFile)
+        public string GadgetReleaseChecklist(string cos, string date, string name, string strFile)
         {
             Word.Application wordApp = null;
             Word.Document doc = null;
@@ -895,7 +958,63 @@ namespace Ai.Gene.New.Utilities
                     wordApp = null;
                 }
             }
-        
+
+        }
+
+        [PMLNetCallable()]
+        // Function to update specific cells in a Word document table
+        public string GadgetSdiFrontsheet(string engName, string date, string sdiNo, string rev, string subject, string strFile)
+        {
+            Word.Application wordApp = null;
+            Word.Document doc = null;
+
+            try
+            {
+                // Initialize Word application
+                wordApp = new Word.Application();
+
+                // Open the specified document file
+                doc = wordApp.Documents.Open(strFile);
+
+                // Make the Word application visible (optional, for debugging or user interaction)
+                wordApp.Visible = true;
+
+                // Access the first table in the document and update specific cells
+                Word.Table table = doc.Tables[1];
+                table.Cell(4, 1).Range.Text = engName;  // Update cell at row 4, column 1 with Engineer's Name
+                table.Cell(6, 1).Range.Text = date;     // Update cell at row 6, column 1 with Date
+                table.Cell(6, 2).Range.Text = sdiNo;    // Update cell at row 6, column 2 with SDI Number
+                table.Cell(6, 3).Range.Text = rev;      // Update cell at row 6, column 3 with Revision
+                table.Cell(8, 1).Range.Text = subject;  // Update cell at row 8, column 1 with Subject
+
+                // Set Word window state to normal, bringing it to the foreground
+                wordApp.ActiveWindow.WindowState = Word.WdWindowState.wdWindowStateNormal;
+
+                // Save the changes made to the document
+                doc.Save();
+
+                // Return success message if everything is completed successfully
+                return "Document updated and saved successfully!";
+            }
+            catch (Exception ex)
+            {
+                // Return error message if an exception occurs
+                return "Error: " + ex.Message;
+            }
+            finally
+            {
+                // Clean up resources in the finally block to ensure they are released
+                if (doc != null)
+                {
+                    doc.Close(false); // Close document without saving additional changes
+                    doc = null;
+                }
+                if (wordApp != null)
+                {
+                    wordApp.Quit();   // Quit Word application
+                    wordApp = null;
+                }
+            }
         }
 
         [PMLNetCallable()]
@@ -905,15 +1024,137 @@ namespace Ai.Gene.New.Utilities
             ProcessStartInfo startInfo = new ProcessStartInfo
             {
                 FileName = @"C:\Program Files (x86)\Bentley\MicroStation\ustation.exe",
-                Arguments = "-waAiPdmsDgntoDwg " + processFileName
+                Arguments = "-waAiPdmsDgntoDwg " + processFileName,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
             };
             pro.StartInfo = startInfo;
             pro.Start();
+
+
+            string output = pro.StandardOutput.ReadToEnd();
+            Console.WriteLine(output);
+
+
+            string error = pro.StandardError.ReadToEnd();
+            if (!string.IsNullOrEmpty(error))
+            {
+                Console.WriteLine("Error: " + error);
+            }
+
+            pro.WaitForExit();
+        }
+
+        [PMLNetCallable()]
+        public void CheckGadgetNotificationMail(string processFileName)
+        {
+            // Get the environment variable 'msw_dir'
+            string mswDir = Environment.GetEnvironmentVariable("msw_dir");
+
+            // Check if 'msw_dir' is set, otherwise handle the case (e.g., by throwing an exception)
+            if (string.IsNullOrEmpty(mswDir))
+            {
+                Console.WriteLine("Environment variable 'msw_dir' is not set.");
+                return;
+            }
+
+            // Use the environment variable in the file path
+            Process pro = new Process();
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = $@"{mswDir}\Exe\sendemail\CheckGadgetNotificationMail.exe",
+                Arguments = $"\"{processFileName}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            pro.StartInfo = startInfo;
+            pro.Start();
+
+            // Read the output and error streams
+            string output = pro.StandardOutput.ReadToEnd();
+            Console.WriteLine(output);
+
+            string error = pro.StandardError.ReadToEnd();
+            if (!string.IsNullOrEmpty(error))
+            {
+                Console.WriteLine("Error: " + error);
+            }
+
             pro.WaitForExit();
         }
 
 
-    }
+        [PMLNetCallable()]
+        public void CheckGadgetReleaseEmail(string processFileName)
+        {
+            // Get the environment variable 'msw_dir'
+            string mswDir = Environment.GetEnvironmentVariable("msw_dir");
 
+            // Check if 'msw_dir' is set, otherwise handle the case (e.g., by throwing an exception)
+            if (string.IsNullOrEmpty(mswDir))
+            {
+                Console.WriteLine("Environment variable 'msw_dir' is not set.");
+                return;
+            }
+
+            // Use the environment variable in the file path
+            Process pro = new Process();
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = $@"{mswDir}\Exe\sendemailhtml\CheckGadgetReleaseEmail.exe",
+                Arguments = $"\"{processFileName}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            pro.StartInfo = startInfo;
+            pro.Start();
+
+            // Read the output and error streams
+            string output = pro.StandardOutput.ReadToEnd();
+            Console.WriteLine(output);
+
+            string error = pro.StandardError.ReadToEnd();
+            if (!string.IsNullOrEmpty(error))
+            {
+                Console.WriteLine("Error: " + error);
+            }
+
+            pro.WaitForExit();
+        }
+
+        [PMLNetCallable()]
+        public void ChangeAttributes(string processFileName)
+        {
+            Process pro = new Process();
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = @"C:\Program Files (x86)\Bentley\MicroStation\ustation.exe",
+                Arguments = "-waAiGeneDgnOpenandAttrChange " + processFileName,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            pro.StartInfo = startInfo;
+            pro.Start();
+
+
+            string output = pro.StandardOutput.ReadToEnd();
+            Console.WriteLine(output);
+
+
+            string error = pro.StandardError.ReadToEnd();
+            if (!string.IsNullOrEmpty(error))
+            {
+                Console.WriteLine("Error: " + error);
+            }
+
+            pro.WaitForExit();
+
+        }
+
+    }
 
 }

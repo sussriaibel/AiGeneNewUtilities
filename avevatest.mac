@@ -1,21 +1,33 @@
-import 'AiGeneNewUtilities'
+import 'AiPdmsGeneUtilities'
 
 handle (1000,0)
 endhandle
 
-using NameSpace 'Ai.Gene.New.Utilities'
+using NameSpace 'AiPdms.Gene.Utilities'
 
-!main = object AiGeneNewUtilities()
+!main = object AiPdmsGeneUtilities()
 
 q var !main.methods() 
+
+!ismicrostationactive = !main.IsMicroStationActive()
+
+q var !ismicrostationactive
 
 !printresult = !main.LogPrinterConnections()
 
 q var !printresult
 
+!Getdefaultprinter =!main.GetDefaultPrinter()
+
+q var !Getdefaultprinter
+
 !driveresult = !main.LogDrives()
 
 q var !driveresult
+
+!DefPrinterStatus= !main.SetDefaultPrinter('Canon Secure Print')
+
+q var !DefPrinterStatus
 
 !microstationresult = !main.LogMicroStationInfo()
 
@@ -29,9 +41,10 @@ q var !ismicrostationactive
 
 q var !regkeyvalue
 
-!DefPrinterStatus= !main.SetDefaultPrinter('Canon Secure Print')
+!createziparchive = !main.CreateZipArchive('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\output.zip;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\Temp;C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\TextAtts.csv')
+q var !createziparchive
 
-q var !DefPrinterStatus
+
 
 !FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output.xls')
 
@@ -49,17 +62,26 @@ q var !FormatExcelFileAndQuit
 
 q var !Microstationconfig
 
-!DgnFilelist = !main.GetDgnFileList('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy.dgn')
-
-q var !DgnFilelist
-
 !selectfolder = !main.SelectFolder()
 
 q var !selectfolder 
 
-!SelectedMsg = !main.ShowMessageBox('Are you Sure you want to continue?','Confirmation')
+!GadgetReport = !main.GadgetReport('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 'C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test4.csv')
 
-q var !SelectedMsg
+q var !GadgetReport
+
+!gadgetrel= !main.GadgetReleaseChecklist('Company A', '2024-11-01', 'John Doe', 'C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.docx')
+
+q var !gadgetrel
+
+!gadgetsdi = !main.GadgetSdiFrontsheet('Engineer Name', '2024-11-01', 'SDI12345', 'Rev A', 'Project Subject', 'C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.docx')
+
+q var !gadgetsdi
+
+!main.ConvertDgnToDwg('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy1.dgn C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy_dwg.dwg')
+
+!main.ChangeAttributes('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\ProcessDone.txt C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\dummy2.dgn C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\LevelAtts.csv C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\TextAtts.csv Sushant dummy false')
+
 
 ---$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\avevatest.mac
 

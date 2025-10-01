@@ -1,0 +1,32 @@
+import 'AiPdmsGeneHelpers'
+
+handle (1000,0)
+endhandle
+
+using NameSpace 'Ai.Pdms.Gene.Helpers'
+
+!main = object AiPdmsGeneHelpers()
+
+q var !main.methods() 
+
+
+!ismicrostationactive = !main.IsMicroStationActive()
+
+q var !ismicrostationactive
+
+
+--!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output2.xls')
+
+--q var !FormatCSVtoXLS
+
+
+--!FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
+
+--q var !FormatExcelFile
+
+
+--!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
+
+--q var !FormatExcelFileAndQuit
+
+--$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\excelTest.mac
