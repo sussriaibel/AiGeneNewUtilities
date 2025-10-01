@@ -12,6 +12,7 @@ using System.IO;
 using Word = Microsoft.Office.Interop.Word;
 using System.Diagnostics;
 using System.Threading;
+using System.Linq;
 
 namespace Ai.Pdms.Gene.Helpers
 {
@@ -205,20 +206,32 @@ namespace Ai.Pdms.Gene.Helpers
         {
             try
             {
-                // Attempt to get the active instance of MicroStation
-                object microstationInstance = Marshal.GetActiveObject("MicroStationDGN.Application");
+                // 1) Process check: MicroStation CONNECT uses "ustation"
+                var procs = Process.GetProcessesByName("ustation");
+                if (procs.Length == 0) return false;
 
-                // If successful, MicroStation is running
-                return microstationInstance != null;
+                // Require a visible UI (filters out background/thumbnail sessions)
+                if (!procs.Any(p => !p.HasExited && p.MainWindowHandle != IntPtr.Zero))
+                    return false;
+
+                // 2) ROT check + ping
+                object obj = Marshal.GetActiveObject("MicroStationDGN.Application");
+                if (obj == null) return false;
+
+                dynamic app = obj;
+                try
+                {
+                    // Touch a cheap property; throws if the COM server is a zombie
+                    bool _ = app.Visible;
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
             }
-            catch (COMException)
+            catch
             {
-                // If an exception occurs, MicroStation is not running
-                return false;
-            }
-            catch (Exception)
-            {
-                // Handle other unexpected exceptions
                 return false;
             }
         }
