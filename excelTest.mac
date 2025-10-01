@@ -9,9 +9,9 @@ using NameSpace 'Ai.Pdms.Gene.Helpers'
 
 q var !main.methods() 
 
-!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output2.xls')
+--!FormatCSVtoXLS=!main.FormatCsvToXls('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test.csv','C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test_output2.xls')
 
-q var !FormatCSVtoXLS
+--q var !FormatCSVtoXLS
 
 
 !FormatExcelFile = !main.FormatExcelFile('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
@@ -19,8 +19,8 @@ q var !FormatCSVtoXLS
 q var !FormatExcelFile
 
 
-!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
+--!FormatExcelFileAndQuit = !main.FormatExcelFileAndQuit('C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\test1.csv', 8,34)
 
-q var !FormatExcelFileAndQuit
+--q var !FormatExcelFileAndQuit
 
 --$m C:\AibelProgs\github\AiGeneNewUtilities\AiGeneNewUtilities\excelTest.mac

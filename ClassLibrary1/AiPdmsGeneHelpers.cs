@@ -566,6 +566,14 @@ namespace Ai.Pdms.Gene.Helpers
                     // Ignore if process already exited
                 }
 
+                // Reopen the file in a new Excel instance
+                Excel.Application reopenApp = new Excel.Application
+                {
+                    Visible = true,
+                    DisplayAlerts = true
+                };
+                reopenApp.Workbooks.Open(filePath);
+
                 return "Success: Excel file formatted, saved, and Excel process closed.";
             }
             catch (Exception ex)
@@ -1063,6 +1071,7 @@ namespace Ai.Pdms.Gene.Helpers
 
             pro.WaitForExit();
         }
+
 
         [PMLNetCallable()]
         public void CheckGadgetReleaseEmail(string processFileName)
