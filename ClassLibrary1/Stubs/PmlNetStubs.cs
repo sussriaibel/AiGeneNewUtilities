@@ -10,6 +10,5 @@ namespace Aveva.Core.PMLNet
         public PMLNetCallableAttribute() { }
     }
 
-    // Placeholder marker type
-    public class PMLNetCallable { }
+    // No placeholder marker type: only the attribute is required for compilation stubs.
 }
