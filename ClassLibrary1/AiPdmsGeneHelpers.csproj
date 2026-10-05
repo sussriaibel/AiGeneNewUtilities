@@ -311,7 +311,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="AiPdmsGeneHelpers.cs" />
-    <Compile Include="MicrostationProcessor.cs" />
+    <!-- MicroStation/Bentley dependent code: only include when IncludeMicrostation property is set (true).
+         This allows building on machines that do not have the vendor assemblies installed.
+         To build with MicroStation support, pass /p:IncludeMicrostation=true or define in your CI/Local build configuration. -->
+    <Compile Include="MicrostationProcessor.cs" Condition="'$(IncludeMicrostation)' == 'true'" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
