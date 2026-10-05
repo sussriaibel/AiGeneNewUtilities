@@ -16,23 +16,31 @@ using System.Linq;
 
 namespace Ai.Pdms.Gene.Helpers
 {
+#if INCLUDE_MICROSTATION
     [PMLNetCallable()]
+#endif
     public class AiPdmsGeneHelpers
     {
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public AiPdmsGeneHelpers()
         {
 
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public void Assign(AiPdmsGeneHelpers that)
         {
 
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public Hashtable LogPrinterConnections()
         {
             // Create a hashtable to store the printer information
@@ -66,7 +74,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public Hashtable LogDrives()
         {
             // Create a hashtable to store the drive information
@@ -201,7 +211,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public bool IsMicroStationActive()
         {
             try
@@ -236,7 +248,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         // Function to get a registry key value
         public string GetRegistryKeyValue(string registryKey)
         {
@@ -301,7 +315,9 @@ namespace Ai.Pdms.Gene.Helpers
         [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern bool SetDefaultPrinterW(string printerName);
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         // Function to set the default printer
         public string SetDefaultPrinter(string printerName)
         {
@@ -355,7 +371,9 @@ namespace Ai.Pdms.Gene.Helpers
             return "Unknown Error";
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         // Function to get and print the default printer
         public string GetDefaultPrinter()
         {
@@ -388,7 +406,9 @@ namespace Ai.Pdms.Gene.Helpers
         [DllImport("user32.dll")]
         static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string FormatCsvToXls(string csvFilePath, string xlsFilePath)
         {
             if (string.IsNullOrEmpty(csvFilePath) || !File.Exists(csvFilePath))
@@ -482,7 +502,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string FormatExcelFile(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
@@ -601,7 +623,9 @@ namespace Ai.Pdms.Gene.Helpers
             range.Borders[borderIndex].Weight = weight;
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string FormatExcelFileAndQuit(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
@@ -712,7 +736,9 @@ namespace Ai.Pdms.Gene.Helpers
 
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public Hashtable GetMicroStationConfiguration(string username, string projectName = "")
         {
             // Create a hashtable to store the configuration values
@@ -770,7 +796,9 @@ namespace Ai.Pdms.Gene.Helpers
             return configTable;
         }
         
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string CreateZipArchive(string args)
         {
             if (string.IsNullOrEmpty(args))
@@ -837,7 +865,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string SelectFolder()
         {
             string selectedPath = string.Empty;
@@ -856,7 +886,9 @@ namespace Ai.Pdms.Gene.Helpers
             return selectedPath; // Return the selected folder path as string
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string GadgetReport(string strFile, string strDest)
         {
             Excel.Application objExcel = null;
@@ -908,7 +940,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public string GadgetReleaseChecklist(string cos, string date, string name, string strFile)
         {
             Word.Application wordApp = null;
@@ -961,7 +995,9 @@ namespace Ai.Pdms.Gene.Helpers
 
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         // Function to update specific cells in a Word document table
         public string GadgetSdiFrontsheet(string engName, string date, string sdiNo, string rev, string subject, string strFile)
         {
@@ -1017,7 +1053,9 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public void ConvertDgnToDwg(string processFileName)
         {
             Process pro = new Process();
@@ -1046,7 +1084,9 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public void CheckGadgetNotificationMail(string processFileName)
         {
             // Get the environment variable 'msw_dir'
@@ -1086,7 +1126,9 @@ namespace Ai.Pdms.Gene.Helpers
         }
 
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public void CheckGadgetReleaseEmail(string processFileName)
         {
             // Get the environment variable 'msw_dir'
@@ -1125,7 +1167,9 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
         }
 
+#if INCLUDE_MICROSTATION
         [PMLNetCallable()]
+#endif
         public void ChangeAttributes(string processFileName)
         {
             Process pro = new Process();

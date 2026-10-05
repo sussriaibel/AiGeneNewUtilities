@@ -14,6 +14,10 @@
     <Deterministic>true</Deterministic>
     <TargetFrameworkProfile />
   </PropertyGroup>
+  <!-- When IncludeMicrostation is true, define compilation symbol INCLUDE_MICROSTATION -->
+  <PropertyGroup Condition="'$(IncludeMicrostation)' == 'true'">
+    <DefineConstants>$(DefineConstants);INCLUDE_MICROSTATION</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>full</DebugType>
