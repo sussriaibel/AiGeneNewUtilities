@@ -315,6 +315,8 @@
          This allows building on machines that do not have the vendor assemblies installed.
          To build with MicroStation support, pass /p:IncludeMicrostation=true or define in your CI/Local build configuration. -->
     <Compile Include="MicrostationProcessor.cs" Condition="'$(IncludeMicrostation)' == 'true'" />
+    <!-- Include PMLNet stubs when vendor assemblies are not available -->
+    <Compile Include="Stubs\PmlNetStubs.cs" Condition="'$(IncludeMicrostation)' != 'true'" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
