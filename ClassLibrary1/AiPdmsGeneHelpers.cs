@@ -455,7 +455,7 @@ namespace Ai.Pdms.Gene.Helpers
 
                 // Step 3: Copy CSV to XLS
                 csvUsedRange.Copy();
-                startCell = xlsSheet.Cells[1, 1];
+                startCell = (Range)xlsSheet.Cells[1, 1];
                 xlsSheet.Paste(startCell);
 
                 // Step 4: Format
@@ -560,7 +560,7 @@ namespace Ai.Pdms.Gene.Helpers
                 Marshal.ReleaseComObject(columnHeaderRange);
 
                 // Freeze panes
-                Excel.Range freezeRange = worksheet.Cells[lastColumnHeaderRow + 1, 1];
+                Excel.Range freezeRange = (Excel.Range)worksheet.Cells[lastColumnHeaderRow + 1, 1];
                 freezeRange.Select();
                 excelApp.ActiveWindow.FreezePanes = true;
                 Marshal.ReleaseComObject(freezeRange);
@@ -572,7 +572,7 @@ namespace Ai.Pdms.Gene.Helpers
                 worksheet.PageSetup.PrintArea = usedRange.Address;
 
                 // Select cell A1
-                worksheet.Cells[1, 1].Select();
+                ((Excel.Range)worksheet.Cells[1, 1]).Select();
 
                 // Save workbook
                 workbook.Save();
