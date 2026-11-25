@@ -12,7 +12,7 @@ using System.Runtime.InteropServices;
 namespace Microstation.Processor
 {
 
-    [PMLNetCallable()]
+    [@PMLNetCallable()]
     public class MicroStationProcessor
     {
         public dynamic ustnApp;
@@ -25,19 +25,19 @@ namespace Microstation.Processor
         public string user, project, colortable;
 
 
-        [PMLNetCallable()]
+        [@PMLNetCallable()]
         public MicroStationProcessor()
         {
 
         }
 
-        [PMLNetCallable()]
+        [@PMLNetCallable()]
         public void Assign(MicroStationProcessor that)
         {
 
         }
 
-        [PMLNetCallable()]
+        [@PMLNetCallable()]
         public void ConvertDgnToDwg(string dgnFilePath, string outputDwgPath)
         {
             try
@@ -72,7 +72,7 @@ namespace Microstation.Processor
 
 
 
-        [PMLNetCallable()]
+        [@PMLNetCallable()]
         public string ChangeAttributesMain(string receiptFile,string dgnFile,string settingsFileAttributes, string settingsFileText,string user = null,string project = null,bool debug = false)
         {
             // Check environment variable for color table
