@@ -16,31 +16,23 @@ using System.Linq;
 
 namespace Ai.Pdms.Gene.Helpers
 {
-#if INCLUDE_MICROSTATION
-    [PMLNetCallable()]
-#endif
+    [@PMLNetCallable()]
     public class AiPdmsGeneHelpers
     {
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public AiPdmsGeneHelpers()
         {
 
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public void Assign(AiPdmsGeneHelpers that)
         {
 
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public Hashtable LogPrinterConnections()
         {
             // Create a hashtable to store the printer information
@@ -74,9 +66,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public Hashtable LogDrives()
         {
             // Create a hashtable to store the drive information
@@ -144,16 +134,19 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-        [PMLNetCallable()]
+        [@PMLNetCallable()]
         public Hashtable LogMicroStationInfo()
         {
             // Create a hashtable to store the MicroStation information in sequence
             Hashtable microstationInfoTable = new Hashtable();
             int index = 0; // Index to store data sequentially in the hashtable
+            dynamic ustn = null;
+            dynamic workspace = null;
+            bool startedByUs = false; // true only when this function started MicroStation itself
 
             try
             {
-                // Step 1: Create object for MicroStation application
+                // Step 1: Get MicroStation
                 Type microstationType = Type.GetTypeFromProgID("MicrostationDGN.Application");
                 if (microstationType == null)
                 {
@@ -161,34 +154,72 @@ namespace Ai.Pdms.Gene.Helpers
                     return microstationInfoTable; // Return error message in hashtable
                 }
 
-                dynamic ustn = Activator.CreateInstance(microstationType);
+                // Use the user's running MicroStation if there is one...
+                object running = null;
+                try
+                {
+                    running = Marshal.GetActiveObject("MicroStationDGN.Application");
+                }
+                catch (Exception)
+                {
+                    running = null; // MicroStation is not running
+                }
 
-                // Step 2: Add version and path information to the hashtable
-                microstationInfoTable.Add(index++, ustn.Version);
-                microstationInfoTable.Add(index++, ustn.FullName);
-                microstationInfoTable.Add(index++, ustn.ActiveWorkspace.ConfigurationVariableValue("_USTN_WORKSPACEROOT"));
-                microstationInfoTable.Add(index++, ustn.ActiveWorkspace.ConfigurationVariableValue("_USTN_USER"));
-                microstationInfoTable.Add(index++, ustn.ActiveWorkspace.ConfigurationVariableValue("_USTN_USERNAME"));
-                microstationInfoTable.Add(index++, ustn.ActiveWorkspace.ConfigurationVariableValue("_USTN_USERCFG"));
+                if (running != null)
+                {
+                    ustn = running;
+                }
+                else
+                {
+                    // ...otherwise start a hidden one, which is closed again at the end (see finally)
+                    ustn = Activator.CreateInstance(microstationType);
+                    startedByUs = true;
+                    try { ustn.Visible = false; } catch (Exception) { }
+                }
 
-                // Step 3: Check if there is an active design file
-                string designFileName = string.Empty;
+                workspace = ustn.ActiveWorkspace;
+                string version = ustn.Version;
+
+                // Step 2: Add version, path and configuration information to the hashtable.
+                // Positions in the PML array (0-based) are the same for all versions up to [2]:
+                //   [0] version, [1] program path, [2] _USTN_WORKSPACEROOT
+                microstationInfoTable.Add(index++, version);
+                microstationInfoTable.Add(index++, (string)ustn.FullName);
+                microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSPACEROOT"));
+
+                if (IsMicroStationV10OrLater(version, workspace))
+                {
+                    // MicroStation CONNECT and later (V10+): WorkSpace/WorkSet configuration
+                    //   [3] _USTN_CONFIGURATION, [4] _USTN_WORKSPACENAME,
+                    //   [5] _USTN_WORKSETNAME,   [6] _USTN_WORKSETROOT
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_CONFIGURATION"));
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSPACENAME"));
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSETNAME"));
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSETROOT"));
+                }
+                else
+                {
+                    // MicroStation V8i: user configuration (.ucf), unchanged
+                    //   [3] _USTN_USER, [4] _USTN_USERNAME, [5] _USTN_USERCFG
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_USER"));
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_USERNAME"));
+                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_USERCFG"));
+                }
+
+                // Step 3: Check if there is an active design file (last position in the array)
+                string designFileName = "No active design file.";
 
                 try
                 {
-                    designFileName = ustn.ActiveDesignFile?.Name;
-
-                    // If there is no active design file, quit MicroStation
-                    if (string.IsNullOrEmpty(designFileName))
+                    string activeName = ustn.ActiveDesignFile?.Name;
+                    if (!string.IsNullOrEmpty(activeName))
                     {
-                        ustn.Quit();
-                        designFileName = "No active design file.";
+                        designFileName = activeName;
                     }
                 }
                 catch (Exception)
                 {
-                    // Handle the exception when there is no active design file
-                    designFileName = "No active design file.";
+                    // MicroStation throws here when no design file is open; keep the default text
                 }
 
                 // Add the design file information to the hashtable
@@ -209,17 +240,61 @@ namespace Ai.Pdms.Gene.Helpers
                 microstationInfoTable.Add(index++, $"Error: An unexpected error occurred. {ex.Message}");
                 return microstationInfoTable;
             }
+            finally
+            {
+                // Close MicroStation only if this function started it - never the user's own session.
+                // This also runs when an error occurred, so no hidden MicroStation is left behind.
+                if (startedByUs && (object)ustn != null)
+                {
+                    try { ustn.Quit(); } catch (Exception) { }
+                }
+                if ((object)workspace != null)
+                {
+                    try { Marshal.ReleaseComObject((object)workspace); } catch (Exception) { }
+                }
+                if ((object)ustn != null)
+                {
+                    try { Marshal.ReleaseComObject((object)ustn); } catch (Exception) { }
+                }
+            }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        // Reads a MicroStation configuration variable.
+        // Returns an empty string when the variable is not defined, instead of failing,
+        // so the array returned to PML always has the same number of items.
+        private static string GetConfigVar(dynamic workspace, string name)
+        {
+            try
+            {
+                return (string)workspace.ConfigurationVariableValue(name);
+            }
+            catch (COMException)
+            {
+                return string.Empty;
+            }
+        }
+
+        // V8i reports version 08.x, CONNECT Edition 10.x and later releases higher numbers.
+        // If the version text cannot be read, check for a WorkSet, which only exists in V10+.
+        private static bool IsMicroStationV10OrLater(string version, dynamic workspace)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(version ?? string.Empty, @"\d+");
+            if (match.Success && int.TryParse(match.Value, out int major))
+            {
+                return major >= 10;
+            }
+            return GetConfigVar(workspace, "_USTN_WORKSETNAME").Length > 0;
+        }
+
+        [@PMLNetCallable()]
         public bool IsMicroStationActive()
         {
             try
             {
-                // 1) Process check: MicroStation CONNECT uses "ustation"
-                var procs = Process.GetProcessesByName("ustation");
+                // 1) Process check: V8i/CONNECT run as "ustation", MicroStation 2023+ as "microstation"
+                var procs = Process.GetProcessesByName("ustation")
+                    .Concat(Process.GetProcessesByName("microstation"))
+                    .ToArray();
                 if (procs.Length == 0) return false;
 
                 // Require a visible UI (filters out background/thumbnail sessions)
@@ -248,9 +323,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         // Function to get a registry key value
         public string GetRegistryKeyValue(string registryKey)
         {
@@ -315,9 +388,7 @@ namespace Ai.Pdms.Gene.Helpers
         [DllImport("winspool.drv", CharSet = CharSet.Auto, SetLastError = true)]
         private static extern bool SetDefaultPrinterW(string printerName);
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         // Function to set the default printer
         public string SetDefaultPrinter(string printerName)
         {
@@ -371,9 +442,7 @@ namespace Ai.Pdms.Gene.Helpers
             return "Unknown Error";
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         // Function to get and print the default printer
         public string GetDefaultPrinter()
         {
@@ -406,9 +475,7 @@ namespace Ai.Pdms.Gene.Helpers
         [DllImport("user32.dll")]
         static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string FormatCsvToXls(string csvFilePath, string xlsFilePath)
         {
             if (string.IsNullOrEmpty(csvFilePath) || !File.Exists(csvFilePath))
@@ -502,9 +569,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string FormatExcelFile(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
@@ -623,9 +688,7 @@ namespace Ai.Pdms.Gene.Helpers
             range.Borders[borderIndex].Weight = weight;
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string FormatExcelFileAndQuit(string filePath, double firstColumnHeaderRow, double lastColumnHeaderRow)
         {
             if (string.IsNullOrEmpty(filePath) || !System.IO.File.Exists(filePath))
@@ -736,14 +799,13 @@ namespace Ai.Pdms.Gene.Helpers
 
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public Hashtable GetMicroStationConfiguration(string username, string projectName = "")
         {
             // Create a hashtable to store the configuration values
             Hashtable configTable = new Hashtable();
             int index = 0; // Index to store data sequentially in the hashtable
+            dynamic ustn = null;
 
             try
             {
@@ -755,7 +817,7 @@ namespace Ai.Pdms.Gene.Helpers
                     return configTable; // Return error message in hashtable
                 }
 
-                dynamic ustn = Activator.CreateInstance(microstationType);
+                ustn = Activator.CreateInstance(microstationType);
                 ustn.Visible = false; // Set the application to invisible
 
                 // Step 2: Add configuration variables to MicroStation workspace
@@ -777,9 +839,6 @@ namespace Ai.Pdms.Gene.Helpers
                 configTable.Add(index++, $"MS_FONTPATH: {ustn.ActiveWorkspace.ConfigurationVariableValue("MS_FONTPATH")}");
                 configTable.Add(index++, $"MS_DWGFONTPATH: {ustn.ActiveWorkspace.ConfigurationVariableValue("MS_DWGFONTPATH")}");
                 configTable.Add(index++, $"MS_LEVEL_LIB_DIR: {ustn.ActiveWorkspace.ConfigurationVariableValue("MS_LEVEL_LIB_DIR")}");
-
-                // Step 4: Quit MicroStation application
-                ustn.Quit();
             }
             catch (COMException ex)
             {
@@ -791,14 +850,21 @@ namespace Ai.Pdms.Gene.Helpers
                 // Add general error message in the hashtable
                 configTable.Add(index++, $"Error: An unexpected error occurred. {ex.Message}");
             }
+            finally
+            {
+                // Step 4: Always quit the hidden MicroStation started above, also when an error occurred
+                if ((object)ustn != null)
+                {
+                    try { ustn.Quit(); } catch (Exception) { }
+                    try { Marshal.ReleaseComObject((object)ustn); } catch (Exception) { }
+                }
+            }
 
             // Return the populated hashtable with configuration values
             return configTable;
         }
-        
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+
+        [@PMLNetCallable()]
         public string CreateZipArchive(string args)
         {
             if (string.IsNullOrEmpty(args))
@@ -865,9 +931,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string SelectFolder()
         {
             string selectedPath = string.Empty;
@@ -886,9 +950,7 @@ namespace Ai.Pdms.Gene.Helpers
             return selectedPath; // Return the selected folder path as string
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string GadgetReport(string strFile, string strDest)
         {
             Excel.Application objExcel = null;
@@ -940,9 +1002,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public string GadgetReleaseChecklist(string cos, string date, string name, string strFile)
         {
             Word.Application wordApp = null;
@@ -995,9 +1055,7 @@ namespace Ai.Pdms.Gene.Helpers
 
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         // Function to update specific cells in a Word document table
         public string GadgetSdiFrontsheet(string engName, string date, string sdiNo, string rev, string subject, string strFile)
         {
@@ -1053,9 +1111,7 @@ namespace Ai.Pdms.Gene.Helpers
             }
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public void ConvertDgnToDwg(string processFileName)
         {
             Process pro = new Process();
@@ -1084,9 +1140,7 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public void CheckGadgetNotificationMail(string processFileName)
         {
             // Get the environment variable 'msw_dir'
@@ -1125,10 +1179,7 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
         }
 
-
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public void CheckGadgetReleaseEmail(string processFileName)
         {
             // Get the environment variable 'msw_dir'
@@ -1167,9 +1218,7 @@ namespace Ai.Pdms.Gene.Helpers
             pro.WaitForExit();
         }
 
-#if INCLUDE_MICROSTATION
-        [PMLNetCallable()]
-#endif
+        [@PMLNetCallable()]
         public void ChangeAttributes(string processFileName)
         {
             Process pro = new Process();
