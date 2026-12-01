@@ -13,6 +13,8 @@ using Word = Microsoft.Office.Interop.Word;
 using System.Diagnostics;
 using System.Threading;
 using System.Linq;
+using System.Collections.Generic;
+using ComTypes = System.Runtime.InteropServices.ComTypes;
 
 namespace Ai.Pdms.Gene.Helpers
 {
@@ -142,38 +144,47 @@ namespace Ai.Pdms.Gene.Helpers
             int index = 0; // Index to store data sequentially in the hashtable
             dynamic ustn = null;
             dynamic workspace = null;
-            bool startedByUs = false; // true only when this function started MicroStation itself
+            bool startedByUs = false;      // true only when this function started MicroStation itself
+            Process startedProcess = null; // set when this function started a MicroStation exe directly
 
             try
             {
                 // Step 1: Get MicroStation
-                Type microstationType = Type.GetTypeFromProgID("MicrostationDGN.Application");
-                if (microstationType == null)
-                {
-                    microstationInfoTable.Add(index++, "Error: MicroStation is not installed.");
-                    return microstationInfoTable; // Return error message in hashtable
-                }
+                // a) Use the user's running MicroStation if there is one (the newest, if several are running)
+                ustn = GetNewestRunningMicroStation();
 
-                // Use the user's running MicroStation if there is one...
-                object running = null;
-                try
+                if ((object)ustn == null)
                 {
-                    running = Marshal.GetActiveObject("MicroStationDGN.Application");
-                }
-                catch (Exception)
-                {
-                    running = null; // MicroStation is not running
-                }
+                    // b) Nothing running: start the newest installed MicroStation CONNECT/2023/2024/2025.
+                    //    It is started by its exe and not through COM: the COM registration
+                    //    "MicroStationDGN.Application" can only belong to one version, and when V8i is
+                    //    also installed it normally keeps it, so COM would always start V8i.
+                    string newestExe = FindNewestMicroStationExe();
+                    if (newestExe != null)
+                    {
+                        startedProcess = StartMicroStationProcess(newestExe);
+                        startedByUs = true;
+                        ustn = WaitForMicroStation(newestExe, startedProcess, 120);
+                        if ((object)ustn == null)
+                        {
+                            microstationInfoTable.Add(index++, $"Error: Started {newestExe}, but could not connect to it.");
+                            return microstationInfoTable;
+                        }
+                    }
+                    else
+                    {
+                        // c) No CONNECT or later installed: start through COM as before (V8i)
+                        Type microstationType = Type.GetTypeFromProgID("MicroStationDGN.Application");
+                        if (microstationType == null)
+                        {
+                            microstationInfoTable.Add(index++, "Error: MicroStation is not installed.");
+                            return microstationInfoTable; // Return error message in hashtable
+                        }
+                        ustn = Activator.CreateInstance(microstationType);
+                        startedByUs = true;
+                    }
 
-                if (running != null)
-                {
-                    ustn = running;
-                }
-                else
-                {
-                    // ...otherwise start a hidden one, which is closed again at the end (see finally)
-                    ustn = Activator.CreateInstance(microstationType);
-                    startedByUs = true;
+                    // Keep the MicroStation started here hidden; it is closed again at the end (see finally)
                     try { ustn.Visible = false; } catch (Exception) { }
                 }
 
@@ -183,16 +194,27 @@ namespace Ai.Pdms.Gene.Helpers
                 // Step 2: Add version, path and configuration information to the hashtable.
                 // Positions in the PML array (0-based) are the same for all versions up to [2]:
                 //   [0] version, [1] program path, [2] _USTN_WORKSPACEROOT
+                bool isV10OrLater = IsMicroStationV10OrLater(version, workspace);
+
+                // V10+: when the user has their own configuration folder
+                // (C:\Users\<user>\Data\Bentley\V10\MicroStation\Configuration), report that in [2] and [3]
+                // instead of what MicroStation returns
+                string userConfiguration = isV10OrLater ? GetUserConfigurationFolder() : null;
+
                 microstationInfoTable.Add(index++, version);
                 microstationInfoTable.Add(index++, (string)ustn.FullName);
-                microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSPACEROOT"));
+                microstationInfoTable.Add(index++, userConfiguration != null
+                    ? Path.Combine(userConfiguration, "WorkSpaces")
+                    : GetConfigVar(workspace, "_USTN_WORKSPACEROOT"));
 
-                if (IsMicroStationV10OrLater(version, workspace))
+                if (isV10OrLater)
                 {
                     // MicroStation CONNECT and later (V10+): WorkSpace/WorkSet configuration
-                    //   [3] _USTN_CONFIGURATION, [4] _USTN_WORKSPACENAME,
-                    //   [5] _USTN_WORKSETNAME,   [6] _USTN_WORKSETROOT
-                    microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_CONFIGURATION"));
+                    //   [3] _USTN_CONFIGURATION (or the user's folder), [4] _USTN_WORKSPACENAME,
+                    //   [5] _USTN_WORKSETNAME,                          [6] _USTN_WORKSETROOT
+                    microstationInfoTable.Add(index++, userConfiguration != null
+                        ? userConfiguration.TrimEnd('\\') + "\\"
+                        : GetConfigVar(workspace, "_USTN_CONFIGURATION"));
                     microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSPACENAME"));
                     microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSETNAME"));
                     microstationInfoTable.Add(index++, GetConfigVar(workspace, "_USTN_WORKSETROOT"));
@@ -256,6 +278,20 @@ namespace Ai.Pdms.Gene.Helpers
                 {
                     try { Marshal.ReleaseComObject((object)ustn); } catch (Exception) { }
                 }
+
+                // If this function started the exe itself, make sure that process really ends
+                if (startedProcess != null)
+                {
+                    try
+                    {
+                        if (!startedProcess.HasExited && !startedProcess.WaitForExit(15000))
+                        {
+                            startedProcess.Kill();
+                        }
+                    }
+                    catch (Exception) { }
+                    startedProcess.Dispose();
+                }
             }
         }
 
@@ -278,12 +314,267 @@ namespace Ai.Pdms.Gene.Helpers
         // If the version text cannot be read, check for a WorkSet, which only exists in V10+.
         private static bool IsMicroStationV10OrLater(string version, dynamic workspace)
         {
-            var match = System.Text.RegularExpressions.Regex.Match(version ?? string.Empty, @"\d+");
-            if (match.Success && int.TryParse(match.Value, out int major))
+            int major = GetMajorVersion(version);
+            if (major >= 0)
             {
                 return major >= 10;
             }
             return GetConfigVar(workspace, "_USTN_WORKSETNAME").Length > 0;
+        }
+
+        // First number in a MicroStation version text, e.g. "Version 08.11.09.919 Windows x86" -> 8.
+        // Returns -1 when no number is found.
+        private static int GetMajorVersion(string version)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(version ?? string.Empty, @"\d+");
+            if (match.Success && int.TryParse(match.Value, out int major))
+            {
+                return major;
+            }
+            return -1;
+        }
+
+        // ---------------------------------------------------------------------------------------
+        // Finding a specific MicroStation version instead of the one COM is registered for
+        // ---------------------------------------------------------------------------------------
+
+        [DllImport("ole32.dll")]
+        private static extern int GetRunningObjectTable(int reserved, out ComTypes.IRunningObjectTable prot);
+
+        [DllImport("ole32.dll")]
+        private static extern int CreateBindCtx(int reserved, out ComTypes.IBindCtx ppbc);
+
+        // All MicroStation sessions in the Running Object Table, whatever their version.
+        // Marshal.GetActiveObject("MicroStationDGN.Application") only finds the version that owns
+        // the COM registration, so the table is read directly instead.
+        private static List<object> GetRunningMicroStations()
+        {
+            var result = new List<object>();
+            ComTypes.IRunningObjectTable rot = null;
+            ComTypes.IEnumMoniker monikers = null;
+            ComTypes.IBindCtx bindCtx = null;
+
+            try
+            {
+                if (GetRunningObjectTable(0, out rot) != 0 || rot == null) return result;
+                if (CreateBindCtx(0, out bindCtx) != 0 || bindCtx == null) return result;
+                rot.EnumRunning(out monikers);
+                if (monikers == null) return result;
+
+                var moniker = new ComTypes.IMoniker[1];
+                while (monikers.Next(1, moniker, IntPtr.Zero) == 0)
+                {
+                    object obj = null;
+                    try
+                    {
+                        // Applications register themselves as "!{CLSID}"; skip files and other entries
+                        moniker[0].GetDisplayName(bindCtx, null, out string displayName);
+                        if (displayName == null || !displayName.StartsWith("!{")) continue;
+                        if (rot.GetObject(moniker[0], out obj) != 0 || obj == null) continue;
+
+                        // Other programs (Excel, Word, ...) are also in the table: keep MicroStation only
+                        string exeName = Path.GetFileName(FullNameOf(obj) ?? string.Empty);
+                        if (exeName.Equals("microstation.exe", StringComparison.OrdinalIgnoreCase) ||
+                            exeName.Equals("ustation.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            result.Add(obj);
+                            obj = null; // handed to the caller, do not release here
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Entry could not be read (busy or protected application); skip it
+                    }
+                    finally
+                    {
+                        ReleaseQuietly(obj);
+                        ReleaseQuietly(moniker[0]);
+                        moniker[0] = null;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Running Object Table not available; return what was found so far
+            }
+            finally
+            {
+                ReleaseQuietly(monikers);
+                ReleaseQuietly(bindCtx);
+                ReleaseQuietly(rot);
+            }
+
+            return result;
+        }
+
+        // The running MicroStation with the highest version, or null when none is running.
+        private static object GetNewestRunningMicroStation()
+        {
+            object newest = null;
+            int newestMajor = int.MinValue;
+
+            foreach (object app in GetRunningMicroStations())
+            {
+                int major = GetMajorVersion(VersionOf(app));
+                if (newest == null || major > newestMajor)
+                {
+                    ReleaseQuietly(newest);
+                    newest = app;
+                    newestMajor = major;
+                }
+                else
+                {
+                    ReleaseQuietly(app);
+                }
+            }
+
+            return newest;
+        }
+
+        // Path of the newest installed MicroStation CONNECT/2023/2024/2025 (64-bit), or null.
+        // V8i (32-bit, under Program Files (x86)) is not included on purpose.
+        private static string FindNewestMicroStationExe()
+        {
+            try
+            {
+                // ProgramW6432 is the 64-bit "Program Files", also when this code runs in a 32-bit process
+                string programFiles = Environment.GetEnvironmentVariable("ProgramW6432");
+                if (string.IsNullOrEmpty(programFiles))
+                {
+                    programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                }
+
+                string bentleyRoot = Path.Combine(programFiles, "Bentley");
+                if (!Directory.Exists(bentleyRoot)) return null;
+
+                string newestExe = null;
+                System.Version newestVersion = null;
+
+                // e.g. "MicroStation 2025\MicroStation\microstation.exe",
+                //      "MicroStation CONNECT Edition\MicroStation\microstation.exe"
+                foreach (string dir in Directory.GetDirectories(bentleyRoot, "MicroStation*"))
+                {
+                    string[] candidates =
+                    {
+                        Path.Combine(dir, "MicroStation", "microstation.exe"),
+                        Path.Combine(dir, "microstation.exe")
+                    };
+
+                    foreach (string exe in candidates)
+                    {
+                        if (!File.Exists(exe)) continue;
+
+                        FileVersionInfo info = FileVersionInfo.GetVersionInfo(exe);
+                        var exeVersion = new System.Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
+                        if (newestVersion == null || exeVersion > newestVersion)
+                        {
+                            newestVersion = exeVersion;
+                            newestExe = exe;
+                        }
+                    }
+                }
+
+                return newestExe;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        // The user's own MicroStation configuration, below the user profile:
+        //   C:\Users\<user>\Data\Bentley\V10\MicroStation\Configuration
+        private const string UserConfigurationSubPath = @"Data\Bentley\V10\MicroStation\Configuration";
+
+        // Starts MicroStation as an automation server (no design file, no WorkPage)
+        private static Process StartMicroStationProcess(string exePath)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = "-automation",
+                WorkingDirectory = Path.GetDirectoryName(exePath),
+                UseShellExecute = false
+            };
+            return Process.Start(startInfo);
+        }
+
+        // C:\Users\<user>\Data\Bentley\V10\MicroStation\Configuration, or null when it does not exist
+        private static string GetUserConfigurationFolder()
+        {
+            try
+            {
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (string.IsNullOrEmpty(profile)) return null;
+
+                string folder = Path.Combine(profile, UserConfigurationSubPath);
+                return Directory.Exists(folder) ? folder : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        // Waits until the MicroStation started from exePath shows up in the Running Object Table.
+        // Returns null when it does not appear within the timeout or the process ends.
+        private static object WaitForMicroStation(string exePath, Process process, int timeoutSeconds)
+        {
+            DateTime deadline = DateTime.Now.AddSeconds(timeoutSeconds);
+
+            while (DateTime.Now < deadline)
+            {
+                if (process == null || process.HasExited) return null;
+
+                object found = null;
+                foreach (object app in GetRunningMicroStations())
+                {
+                    if (found == null && IsSamePath(FullNameOf(app), exePath))
+                    {
+                        found = app;
+                    }
+                    else
+                    {
+                        ReleaseQuietly(app);
+                    }
+                }
+                if (found != null) return found;
+
+                Thread.Sleep(1000);
+            }
+
+            return null;
+        }
+
+        private static string FullNameOf(object app)
+        {
+            try { return (string)((dynamic)app).FullName; } catch (Exception) { return null; }
+        }
+
+        private static string VersionOf(object app)
+        {
+            try { return (string)((dynamic)app).Version; } catch (Exception) { return null; }
+        }
+
+        private static bool IsSamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            try
+            {
+                return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        private static void ReleaseQuietly(object comObject)
+        {
+            if (comObject != null && Marshal.IsComObject(comObject))
+            {
+                try { Marshal.ReleaseComObject(comObject); } catch (Exception) { }
+            }
         }
 
         [@PMLNetCallable()]
