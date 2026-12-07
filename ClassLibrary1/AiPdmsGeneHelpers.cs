@@ -150,8 +150,17 @@ namespace Ai.Pdms.Gene.Helpers
             try
             {
                 // Step 1: Get MicroStation
-                // a) Use the user's running MicroStation if there is one (the newest, if several are running)
+                string newestExe = FindNewestMicroStationExe();
+
+                // a) Use the user's running MicroStation if there is one (the newest, if several are running).
+                //    When MicroStation CONNECT/2023/2024/2025 is installed, a running V8i is ignored,
+                //    e.g. a hidden V8i left open by an earlier export.
                 ustn = GetNewestRunningMicroStation();
+                if ((object)ustn != null && newestExe != null && GetMajorVersion(VersionOf(ustn)) < 10)
+                {
+                    ReleaseQuietly(ustn);
+                    ustn = null;
+                }
 
                 if ((object)ustn == null)
                 {
@@ -159,7 +168,6 @@ namespace Ai.Pdms.Gene.Helpers
                     //    It is started by its exe and not through COM: the COM registration
                     //    "MicroStationDGN.Application" can only belong to one version, and when V8i is
                     //    also installed it normally keeps it, so COM would always start V8i.
-                    string newestExe = FindNewestMicroStationExe();
                     if (newestExe != null)
                     {
                         startedProcess = StartMicroStationProcess(newestExe);

@@ -51,6 +51,7 @@ namespace Microstation.Processor
 
                 // Create the MicroStation COM object
                 ustnApp = Activator.CreateInstance(Type.GetTypeFromProgID("MicrostationDGN.Application"));
+                
                 // Open the DGN design file
                 designFile = ustnApp.OpenDesignFile(dgnFilePath, true); // Open in read-write mode
 
